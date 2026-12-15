@@ -87,8 +87,10 @@ level included.
 | `adaptive_level` | a whole number from 0 to 100, written in decimal, with an optional leading `+` or `-` and optional trailing ASCII spaces, tabs or line breaks |
 | `notifications` | `true` (desktop notices on) or `false` (no desktop notice is sent) |
 | `microphone` | `auto`, `always` or `off`: whether the daemon may use the AirPods' microphone. With `auto` or `always`, the daemon tries to arm dictation while the link is up. `always` starts the AirPods' microphone uplink while the link is up, the model number is known and a bud is worn. Under the same conditions, `auto` starts it for a recorder routed to the uplink or when a client requests fast capture when DoAP is neither arming nor armed and no recording is routed to DoAP. It also probes models whose support is still unknown after trying to arm dictation. `off` removes the microphone source and closes the dictation channel at once. It stops the uplink once no bud is worn or the AirPods' sink is suspended or gone. Stopping the daemon does the same and waits at most 2 seconds for the uplink stop and restore, leaving the uplink running when a worn bud's sink is not known to be suspended or gone by then. Any other end of the want while the link holds lets the uplink linger first, as the `mic` reply says. While a headset profile is active, the source is withdrawn, uplink START and STOP wait, and uplink restores are dropped. |
+| `heart_rate` | `true` or `false`: starts or stops on-demand in-ear optical heart-rate monitoring on AirPods Pro 3 (`not_supported` on other models, `not_worn` while no bud is in an ear). Stops automatically when both buds leave the ears, when `heart_rate_auto_off` expires, or when the link closes. |
+| `heart_rate_auto_off` | `off`, `2m`, `5m`, `15m` or `30m`: how long heart-rate monitoring runs before the daemon turns the optical sensor off (`5m` by default). |
 
-`ear_detection`, `notifications` and `microphone` are kept across restarts in
+`ear_detection`, `notifications`, `microphone` and `heart_rate_auto_off` are kept across restarts in
 `settings.json` beside the state file, readable only by its owner. When that
 file is absent, the daemon takes the first two choices once from the older
 `${XDG_CONFIG_HOME:-$HOME/.config}/AirPodsTrayApp/AirPodsTrayApp.conf` and

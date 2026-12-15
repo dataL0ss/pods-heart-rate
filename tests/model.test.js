@@ -603,3 +603,71 @@ Deno.test("Model.showsEarDetection hides Ear detection for an unknown model", ()
     if (actual !== expected) throw new Error(label + ": expected " + expected + ", got " + actual)
   }
 })
+
+Deno.test("Model heart-rate parsing, commands, and labels stay safe across daemon versions", () => {
+  const source = Deno.readTextFileSync(new URL("../Model.js", import.meta.url))
+  const Model = new Function(source + "; return { parseStatus, heartRateChange, heartRateAutoOffChange, " +
+    "heartRateAutoOffChoices, heartRateAutoOffName, heartRateAutoOffChoiceIndex, commandFor, " +
+    "heartRateBarLabel, heartRateCaption, heartRateReadout, heartRateStats, heartRateMeta, barTooltip, " +
+    "HEART_RATE_OFF, HEART_RATE_STARTING, HEART_RATE_MEASURING, HEART_RATE_STREAMING, HEART_RATE_NOT_WORN, " +
+    "CAPTION_HEART_RATE }")()
+
+  const assertEq = (label, actual, expected) => {
+    const a = JSON.stringify(actual)
+    const e = JSON.stringify(expected)
+    if (a !== e) throw new Error(label + ": expected " + e + ", got " + a)
+  }
+
+  // An older daemon omits every heart-rate key; defaults keep the controls hidden and safe.
+  const older = Model.parseStatus('{"schema_version":1,"connected":true,"model_int":11}')
+  assertEq("older daemon supportsHeartRate", older.supportsHeartRate, false)
+  assertEq("older daemon heartRateEnabled", older.heartRateEnabled, false)
+  assertEq("older daemon heartRateState", older.heartRateState, Model.HEART_RATE_OFF)
+  assertEq("older daemon heartRateBpm", older.heartRateBpm, 0)
+  assertEq("older daemon heartRateAutoOff", older.heartRateAutoOff, "5m")
+
+  const live = Model.parseStatus(JSON.stringify({
+    schema_version: 1,
+    advert_intake: "paused",
+    connected: true,
+    supports_heart_rate: true,
+    heart_rate_enabled: true,
+    heart_rate_state: "streaming",
+    heart_rate_bpm: 72,
+    heart_rate_confidence: 238,
+    heart_rate_side: "right",
+    heart_rate_auto_off: "15m",
+  }))
+  assertEq("live supportsHeartRate", live.supportsHeartRate, true)
+  assertEq("live heartRateEnabled", live.heartRateEnabled, true)
+  assertEq("live heartRateState", live.heartRateState, Model.HEART_RATE_STREAMING)
+  assertEq("live heartRateBpm", live.heartRateBpm, 72)
+  assertEq("live heartRateConfidence", live.heartRateConfidence, 238)
+  assertEq("live heartRateSide", live.heartRateSide, "right")
+  assertEq("live heartRateAutoOff", live.heartRateAutoOff, "15m")
+
+  // Commands target `pods set` on current daemons and never fabricate a legacy verb on older daemons.
+  assertEq("heart_rate true command", Model.commandFor(true, "", Model.heartRateChange(true)), ["pods", "set", "heart_rate", "true"])
+  assertEq("heart_rate on older daemon", Model.commandFor(false, "", Model.heartRateChange(true)), null)
+  assertEq("auto_off valid command", Model.commandFor(true, "", Model.heartRateAutoOffChange("15m")), ["pods", "set", "heart_rate_auto_off", "15m"])
+  assertEq("auto_off invalid value", Model.heartRateAutoOffChange("10m"), null)
+  assertEq("auto_off on older daemon", Model.commandFor(false, "", Model.heartRateAutoOffChange("5m")), null)
+
+  assertEq("auto_off label", Model.heartRateAutoOffName("15m"), "15 min")
+  assertEq("auto_off fallback index", Model.heartRateAutoOffChoiceIndex("bogus"), 2)
+  assertEq("bar label streaming", Model.heartRateBarLabel(true, Model.HEART_RATE_STREAMING, 72), "♥ 72")
+  assertEq("bar label measuring", Model.heartRateBarLabel(true, Model.HEART_RATE_MEASURING, 0), "♥ …")
+  assertEq("bar label off", Model.heartRateBarLabel(false, Model.HEART_RATE_STREAMING, 72), "")
+  assertEq("caption streaming", Model.heartRateCaption(Model.HEART_RATE_STREAMING, 72, "right"), "72 BPM · Right")
+  assertEq("caption measuring", Model.heartRateCaption(Model.HEART_RATE_MEASURING, 0, ""), "Measuring…")
+  assertEq("caption not worn", Model.heartRateCaption(Model.HEART_RATE_NOT_WORN, 0, ""), "Put an AirPod in your ear")
+  assertEq("caption off", Model.heartRateCaption(Model.HEART_RATE_OFF, 0, ""), Model.CAPTION_HEART_RATE)
+  assertEq("readout streaming", Model.heartRateReadout(Model.HEART_RATE_STREAMING, 72), "72 BPM")
+  assertEq("readout measuring", Model.heartRateReadout(Model.HEART_RATE_MEASURING, 0), "Measuring…")
+  assertEq("stats empty", Model.heartRateStats([]), { count: 0, min: 0, max: 0, avg: 0 })
+  assertEq("stats range", Model.heartRateStats([64, 72, 74]), { count: 3, min: 64, max: 74, avg: 70 })
+  assertEq("meta streaming", Model.heartRateMeta(Model.HEART_RATE_STREAMING, "right", { count: 3, min: 64, max: 74, avg: 70 }, "5m"),
+    "Right · 64-74 (avg 70) · Auto-off 5 min")
+  assertEq("meta measuring no auto-off", Model.heartRateMeta(Model.HEART_RATE_MEASURING, "", { count: 0, min: 0, max: 0, avg: 0 }, "off"),
+    "Locking optical sensor…")
+})

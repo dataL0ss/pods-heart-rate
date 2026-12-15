@@ -9,10 +9,10 @@ use std::task::Poll;
 
 use pods_core::command::{Command, CommandError, NoiseTarget, Outcome};
 use pods_core::settings::{
-    self, ADAPTIVE_LEVEL, CONVERSATIONAL_AWARENESS, EAR_DETECTION, MICROPHONE, NOISE,
-    NOTIFICATIONS, ONE_BUD_ANC,
+    self, ADAPTIVE_LEVEL, CONVERSATIONAL_AWARENESS, EAR_DETECTION, HEART_RATE, HEART_RATE_AUTO_OFF,
+    MICROPHONE, NOISE, NOTIFICATIONS, ONE_BUD_ANC,
 };
-use pods_core::state::{MicCounts, State};
+use pods_core::state::{HeartRate, MicCounts, State};
 use pods_core::status::{battery_reading, in_ear, to_status_object};
 use pods_proto::battery::Component;
 use serde_json::Value;
@@ -232,6 +232,8 @@ struct Properties {
     mic_start_failures: u32,
     mic_source: String,
     mic_counts: MicCounts,
+    heart_rate: HeartRate,
+    heart_rate_auto_off: &'static str,
 }
 
 impl Properties {
@@ -276,10 +278,12 @@ impl Properties {
             mic_start_failures: state.microphone.start_failures(),
             mic_source: state.mic_source(),
             mic_counts: state.microphone.counts(),
+            heart_rate: state.heart_rate,
+            heart_rate_auto_off: state.heart_rate_auto_off.word(),
         }
     }
 
-    fn values(&self) -> [(&'static str, Variant<'_>); 24] {
+    fn values(&self) -> [(&'static str, Variant<'_>); 30] {
         [
             ("Connected", Variant::from(self.connected)),
             ("DeviceName", Variant::from(self.device_name.as_str())),
@@ -311,6 +315,25 @@ impl Properties {
             ),
             ("MicLimited", Variant::from(self.mic_counts.limited)),
             ("MicNonfinite", Variant::from(self.mic_counts.nonfinite)),
+            (
+                "HeartRateEnabled",
+                Variant::from(self.heart_rate.is_enabled()),
+            ),
+            ("HeartRateState", Variant::from(self.heart_rate.word())),
+            ("HeartRateBpm", Variant::from(self.heart_rate.bpm())),
+            (
+                "HeartRateConfidence",
+                Variant::from(self.heart_rate.confidence()),
+            ),
+            (
+                "HeartRateSide",
+                Variant::from(
+                    self.heart_rate
+                        .side()
+                        .map_or("", pods_proto::heart_rate::HeartRateSide::word),
+                ),
+            ),
+            ("HeartRateAutoOff", Variant::from(self.heart_rate_auto_off)),
         ]
     }
 
@@ -480,6 +503,39 @@ impl Pods {
         self.now().mic_counts.nonfinite
     }
 
+    #[zbus(property)]
+    fn heart_rate_enabled(&self) -> bool {
+        self.now().heart_rate.is_enabled()
+    }
+
+    #[zbus(property)]
+    fn heart_rate_state(&self) -> &'static str {
+        self.now().heart_rate.word()
+    }
+
+    #[zbus(property)]
+    fn heart_rate_bpm(&self) -> u8 {
+        self.now().heart_rate.bpm()
+    }
+
+    #[zbus(property)]
+    fn heart_rate_confidence(&self) -> u8 {
+        self.now().heart_rate.confidence()
+    }
+
+    #[zbus(property)]
+    fn heart_rate_side(&self) -> &'static str {
+        self.now()
+            .heart_rate
+            .side()
+            .map_or("", pods_proto::heart_rate::HeartRateSide::word)
+    }
+
+    #[zbus(property)]
+    fn heart_rate_auto_off(&self) -> &'static str {
+        self.now().heart_rate_auto_off
+    }
+
     async fn set_noise_mode(&self, mode: &str) -> Result<&'static str, CallError> {
         self.set(NOISE, mode).await
     }
@@ -507,6 +563,14 @@ impl Pods {
 
     async fn set_microphone(&self, preference: &str) -> Result<&'static str, CallError> {
         self.set(MICROPHONE, preference).await
+    }
+
+    async fn set_heart_rate(&self, enabled: bool) -> Result<&'static str, CallError> {
+        self.set(HEART_RATE, &enabled.to_string()).await
+    }
+
+    async fn set_heart_rate_auto_off(&self, duration: &str) -> Result<&'static str, CallError> {
+        self.set(HEART_RATE_AUTO_OFF, duration).await
     }
 
     async fn connect(&self) -> Result<&'static str, CallError> {

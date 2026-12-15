@@ -659,3 +659,116 @@ fn counters_rise_with_each_write_and_never_with_a_refusal() {
     assert_eq!(sim.state.counters, expected);
     sim.check();
 }
+
+#[test]
+fn heart_rate_streams_filters_warmup_and_stops_on_ear_out() {
+    use crate::state::HeartRate;
+    use pods_proto::heart_rate::HeartRateSide;
+
+    let mut sim = up_pro3(NoiseMode::Anc);
+    sim.feed(Input::Command(Command::SetHeartRate(true)));
+    assert_eq!(sim.state.heart_rate, HeartRate::Starting);
+    assert!(sim.state.heart_rate.is_enabled());
+    assert_eq!(sim.state.heart_rate.bpm(), 0);
+
+    // Clean ACK transitions Starting -> Measuring.
+    let ack = vec![
+        0x04, 0x00, 0x04, 0x00, 0x17, 0x00, 0x00, 0x00, 0x10, 0x00, 0x09, 0x00, 0x08, 0x9b, 0x26,
+        0x10, 0x01, 0x4a, 0x02, 0x08, 0x14,
+    ];
+    sim.feed(Input::Packet(ack));
+    assert_eq!(sim.state.heart_rate, HeartRate::Measuring { confidence: 0 });
+
+    // Warmup frame (flags != 0x00001000) stays Measuring and never leaks transient BPM.
+    let warmup = vec![
+        0x04, 0x00, 0x04, 0x00, 0x17, 0x00, 0x00, 0x00, 0x10, 0x00, 0x1d, 0x00, 0x08, 0x9b, 0x49,
+        0x10, 0x01, 0x3a, 0x16, 0x08, 0x14, 0x1a, 0x12, 0x01, 0xa9, 0x14, 0x00, 0x00, 0x02, 0x10,
+        0xc5, 0x2e, 0xd1, 0xbb, 0x19, 0x00, 0x00, 0x01, 0x10, 0x82, 0x81,
+    ];
+    sim.feed(Input::Packet(warmup));
+    assert_eq!(
+        sim.state.heart_rate,
+        HeartRate::Measuring { confidence: 0x14 }
+    );
+    assert_eq!(sim.state.heart_rate.bpm(), 0);
+
+    // Locked frame (flags == 0x00001000) transitions to Streaming with live BPM.
+    let locked = vec![
+        0x04, 0x00, 0x04, 0x00, 0x17, 0x00, 0x00, 0x00, 0x10, 0x00, 0x1d, 0x00, 0x08, 0x92, 0x64,
+        0x10, 0x01, 0x3a, 0x16, 0x08, 0x14, 0x1a, 0x12, 0x01, 0x44, 0xc9, 0x05, 0x00, 0x01, 0x40,
+        0xba, 0x68, 0x75, 0xc7, 0x19, 0x00, 0x00, 0x00, 0x10, 0x00, 0x00,
+    ];
+    sim.feed(Input::Packet(locked));
+    assert_eq!(
+        sim.state.heart_rate,
+        HeartRate::Streaming {
+            bpm: 68,
+            confidence: 0xc9,
+            side: Some(HeartRateSide::Left),
+        }
+    );
+
+    // Removing both buds auto-stops heart rate (sends STOP + HEART_RATE_OFF).
+    let both_out = vec![0x04, 0x00, 0x04, 0x00, 0x06, 0x00, 0x01, 0x01];
+    sim.feed(Input::Packet(both_out));
+    assert_eq!(sim.state.heart_rate, HeartRate::NotWorn);
+    assert!(!sim.state.heart_rate.is_enabled());
+    assert_eq!(sim.state.heart_rate.bpm(), 0);
+    assert_eq!(sim.last().len(), 2);
+
+    // Enabling while not worn is refused cleanly as NotWorn.
+    sim.feed(Input::Command(Command::SetHeartRate(true)));
+    assert_eq!(
+        sim.outcomes().last(),
+        Some(&Outcome::Refused(CommandError::NotWorn))
+    );
+    sim.check();
+}
+
+#[test]
+fn heart_rate_falls_back_from_v2_to_v1_on_bad_argument() {
+    let mut sim = up_pro3(NoiseMode::Anc);
+    sim.feed(Input::Command(Command::SetHeartRate(true)));
+    let err_14 = vec![
+        0x04, 0x00, 0x04, 0x00, 0x17, 0x00, 0x00, 0x00, 0x10, 0x00, 0x0e, 0x00, 0x08, 0x10, 0x10,
+        0x01, 0x4a, 0x08, 0x08, 0x14, 0x10, 0xc2, 0x85, 0x80, 0x80, 0x0e,
+    ];
+    sim.feed(Input::Packet(err_14));
+    assert_eq!(sim.last().len(), 1);
+    sim.feed(Input::Command(Command::SetHeartRate(false)));
+    assert!(!sim.state.heart_rate.is_enabled());
+    sim.check();
+}
+
+#[test]
+fn heart_rate_auto_off_stops_sensor_on_deadline() {
+    use std::time::Duration;
+
+    use crate::prefs::HeartRateAutoOff;
+    use crate::state::HeartRate;
+
+    let mut sim = up_pro3(NoiseMode::Anc);
+    sim.feed(Input::Command(Command::SetHeartRateAutoOff(
+        HeartRateAutoOff::TwoMinutes,
+    )));
+    sim.feed(Input::Command(Command::SetHeartRate(true)));
+    assert!(sim.state.heart_rate.is_enabled());
+
+    // Just before 2 minutes, heart rate is still running.
+    sim.feed(Input::Wait(Duration::from_secs(119)));
+    assert!(sim.state.heart_rate.is_enabled());
+
+    // At 2 minutes, the deadline ticks and the daemon sends STOP + HEART_RATE_OFF.
+    sim.feed(Input::Wait(Duration::from_secs(1)));
+    assert_eq!(sim.state.heart_rate, HeartRate::Off);
+    assert_eq!(sim.last().len(), 2);
+
+    // Setting auto-off to Off keeps heart rate running past 30 minutes.
+    sim.feed(Input::Command(Command::SetHeartRateAutoOff(
+        HeartRateAutoOff::Off,
+    )));
+    sim.feed(Input::Command(Command::SetHeartRate(true)));
+    sim.feed(Input::Wait(Duration::from_secs(3600)));
+    assert!(sim.state.heart_rate.is_enabled());
+    sim.check();
+}

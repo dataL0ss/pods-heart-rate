@@ -22,11 +22,20 @@ Item {
   property bool supportsAdaptive: false
   property bool supportsConversationalAwareness: false
   property bool supportsOneBudANC: false
+  property bool supportsHeartRate: false
   property int noiseMode: Model.NOISE_UNKNOWN
   property int adaptiveNoiseLevel: 0
   property bool oneBudANC: false
   property bool conversationalAwareness: false
   property int earDetectionBehavior: Model.EAR_PAUSE_ONE_OUT
+  property bool heartRateEnabled: false
+  property string heartRateState: Model.HEART_RATE_OFF
+  property int heartRateBpm: 0
+  property int heartRateConfidence: 0
+  property string heartRateSide: ""
+  property string heartRateAutoOff: Model.HEART_RATE_AUTO_OFF_DEFAULT
+  property var heartRateHistory: []
+  readonly property var heartRateStats: Model.heartRateStats(heartRateHistory)
   property string mic: ""
   property string micDictation: ""
   property int lidState: Model.LID_UNKNOWN
@@ -113,6 +122,14 @@ Item {
     isHeadset = false
     mic = ""
     micDictation = ""
+    supportsHeartRate = false
+    heartRateEnabled = false
+    heartRateState = Model.HEART_RATE_OFF
+    heartRateBpm = 0
+    heartRateConfidence = 0
+    heartRateSide = ""
+    heartRateAutoOff = Model.HEART_RATE_AUTO_OFF_DEFAULT
+    heartRateHistory = []
     schemaUnsupported = false
     lastError = ""
   }
@@ -131,6 +148,7 @@ Item {
     supportsAdaptive = status.supportsAdaptive
     supportsConversationalAwareness = status.supportsConversationalAwareness
     supportsOneBudANC = status.supportsOneBudANC
+    supportsHeartRate = status.supportsHeartRate
     leftPod = status.left
     rightPod = status.right
     caseBattery = status.caseBattery
@@ -138,6 +156,18 @@ Item {
     lidState = status.lidState
     mic = status.mic
     micDictation = status.micDictation
+    heartRateState = status.heartRateState
+    heartRateBpm = status.heartRateBpm
+    heartRateConfidence = status.heartRateConfidence
+    heartRateSide = status.heartRateSide
+
+    if (!status.connected || !status.heartRateEnabled) {
+      if (heartRateHistory.length > 0) heartRateHistory = []
+    } else if (status.heartRateState === Model.HEART_RATE_STREAMING && status.heartRateBpm > 0) {
+      var nextHistory = heartRateHistory.slice(-(Model.HEART_RATE_MAX_HISTORY - 1))
+      nextHistory.push(status.heartRateBpm)
+      heartRateHistory = nextHistory
+    }
 
     const settled = Model.settleHolds(status, _holds)
     _holds = settled.holds
@@ -147,6 +177,8 @@ Item {
     oneBudANC = settled.status.oneBudANC
     conversationalAwareness = settled.status.conversationalAwareness
     earDetectionBehavior = settled.status.earDetectionBehavior
+    heartRateEnabled = settled.status.heartRateEnabled
+    heartRateAutoOff = settled.status.heartRateAutoOff
   }
 
   function _send(change, field, optimistic) {
@@ -164,11 +196,13 @@ Item {
 
   // A read or the settle timer can let go of a waiting change's hold, so each command holds again as it goes out.
   function _run(entry) {
+    const command = Model.commandFor(daemonCurrent, ctlPath, entry.change)
+    if (command === null) return
     _holds = Model.holdChange(_holds, entry.field, entry.value)
     root[entry.field] = entry.value
     _runningField = entry.field
     settleTimer.restart()
-    commandProcess.command = Model.commandFor(daemonCurrent, ctlPath, entry.change)
+    commandProcess.command = command
     commandProcess.running = true
   }
 
@@ -202,6 +236,15 @@ Item {
 
   function setOneBudANC(enabled) {
     _send(Model.switchChange("one_bud_anc", enabled), "oneBudANC", enabled)
+  }
+
+  function setHeartRate(enabled) {
+    if (!enabled && heartRateHistory.length > 0) heartRateHistory = []
+    _send(Model.heartRateChange(enabled), "heartRateEnabled", enabled)
+  }
+
+  function setHeartRateAutoOff(word) {
+    _send(Model.heartRateAutoOffChange(word), "heartRateAutoOff", word)
   }
 
   function setEarDetectionBehavior(behavior) {

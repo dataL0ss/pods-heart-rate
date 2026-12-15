@@ -92,6 +92,14 @@ const INTROSPECTED: &str = r#"
     <arg name="preference" type="s" direction="in"/>
     <arg type="s" direction="out"/>
   </method>
+  <method name="SetHeartRate">
+    <arg name="enabled" type="b" direction="in"/>
+    <arg type="s" direction="out"/>
+  </method>
+  <method name="SetHeartRateAutoOff">
+    <arg name="duration" type="s" direction="in"/>
+    <arg type="s" direction="out"/>
+  </method>
   <method name="Connect">
     <arg type="s" direction="out"/>
   </method>
@@ -113,6 +121,12 @@ const INTROSPECTED: &str = r#"
   <property name="ConversationalAwareness" type="b" access="read"/>
   <property name="DeviceName" type="s" access="read"/>
   <property name="EarDetection" type="s" access="read"/>
+  <property name="HeartRateAutoOff" type="s" access="read"/>
+  <property name="HeartRateBpm" type="y" access="read"/>
+  <property name="HeartRateConfidence" type="y" access="read"/>
+  <property name="HeartRateEnabled" type="b" access="read"/>
+  <property name="HeartRateSide" type="s" access="read"/>
+  <property name="HeartRateState" type="s" access="read"/>
   <property name="InEar" type="a{sb}" access="read"/>
   <property name="Mic" type="s" access="read"/>
   <property name="MicConcealed" type="u" access="read"/>
@@ -476,6 +490,7 @@ fn every_method_answers_with_what_submit_returns() {
         );
         assert!(peer.hub.state().conversational_awareness);
         assert_eq!(call(client, "SetOneBudAnc", &(true,)).await, not_connected);
+        assert_eq!(call(client, "SetHeartRate", &(true,)).await, not_connected);
         let no_device = Err(format!("{ERROR_PREFIX}NoDevice"));
         for method in ["Connect", "Disconnect", "Forget"] {
             assert_eq!(call(client, method, &()).await, no_device, "{method}");

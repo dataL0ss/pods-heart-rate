@@ -21,6 +21,7 @@
     "defaults": {
       "hideWhenDisconnected": true,
       "showBatteryPercent": false,
+      "showHeartRateInBar": true,
       "ctlPath": ""
     },
     "schema": [
@@ -36,6 +37,13 @@
         "label": "Show the battery percentage beside the icon",
         "description": "The lowest pod, or the headphones, in the bar.",
         "defaultValue": false
+      },
+      {
+        "key": "showHeartRateInBar",
+        "type": "boolean",
+        "label": "Show live heart rate beside the icon",
+        "description": "Shown in the bar only while Heart rate is active on AirPods Pro 3.",
+        "defaultValue": true
       },
       {
         "key": "ctlPath",

@@ -80,6 +80,8 @@ fn populated_state() -> State {
         mic_models: MicModels::default(),
         audio_server: AudioServer::Up,
         advert_intake: AdvertIntake::Listening,
+        heart_rate: crate::state::HeartRate::default(),
+        heart_rate_auto_off: crate::prefs::HeartRateAutoOff::default(),
     }
 }
 
@@ -141,6 +143,13 @@ fn populated_state_lands_every_field_on_its_key() {
     expected["mic_span_restarts"] = json!(21);
     expected["mic_span_gone_frames"] = json!(22);
     expected["mic_span_peak_dbfs"] = json!(-6.0);
+    expected["supports_heart_rate"] = json!(false);
+    expected["heart_rate_enabled"] = json!(false);
+    expected["heart_rate_state"] = json!("off");
+    expected["heart_rate_bpm"] = json!(0);
+    expected["heart_rate_confidence"] = json!(0);
+    expected["heart_rate_side"] = json!("");
+    expected["heart_rate_auto_off"] = json!("5m");
     assert_eq!(status(&populated_state()), expected);
 }
 

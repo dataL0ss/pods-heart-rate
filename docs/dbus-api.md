@@ -57,6 +57,12 @@ nothing, and a command that changes nothing sends none.
 | `MicDecodeErrors` | `u` | The units of microphone audio, 7.5 ms each, the decoder refused or that came past the eight one packet may carry, the `mic_decode_errors` key of `docs/protocol-1.md`. |
 | `MicLimited` | `u` | The samples of microphone audio the source's limiter bent under its ceiling since the daemon started, the `mic_limited` key of `docs/protocol-1.md`. |
 | `MicNonfinite` | `u` | The samples of microphone audio that were not finite (NaN or infinite) and went out as silence since the daemon started, the `mic_nonfinite` key of `docs/protocol-1.md`. |
+| `HeartRateEnabled` | `b` | Whether on-demand AirPods Pro 3 heart-rate monitoring is currently active. |
+| `HeartRateState` | `s` | Heart-rate state: `off`, `starting`, `measuring`, `streaming`, or `not_worn`. |
+| `HeartRateBpm` | `y` | Latest locked heart-rate reading in BPM (`0` while off or measuring). |
+| `HeartRateConfidence` | `y` | Signal confidence byte (`0` to `255`) reported by the PPG sensor. |
+| `HeartRateSide` | `s` | Bud supplying the reading: `left`, `right`, or empty while off/measuring. |
+| `HeartRateAutoOff` | `s` | Auto-off timeout for heart-rate monitoring: `off`, `2m`, `5m`, `15m`, or `30m`. |
 | `StatusJson` | `s` | The whole status object, the same JSON the state file holds, without the trailing newline. It changes whenever any key changes, counters included. No property of its own carries the `notifications` setting; it is this object's `notifications_enabled`. |
 | `AudioServer` | `s` | The daemon's connection to the desktop's audio server: `idle` while no AirPods link is up, `up` while it reads the server, `down` while it cannot reach it. |
 | `AdvertIntake` | `s` | Whether the daemon reads the AirPods' adverts while no link is up: `listening` once BlueZ accepted its advert monitor, `unavailable` while the monitor is wanted (the AirPods' keys are kept and no link is up) and BlueZ has not accepted it because no adapter offered advert monitors or BlueZ refused each try, `paused` otherwise (the link is up, the AirPods' keys are not kept, or BlueZ has not accepted the registration yet). |
@@ -91,6 +97,8 @@ refuses the same way.
 | `SetAdaptiveLevel` | `y` | `adaptive_level` | 0 to 100 |
 | `SetNotifications` | `b` | `notifications` | |
 | `SetMicrophone` | `s` | `microphone` | `auto`, `always`, `off` |
+| `SetHeartRate` | `b` | `heart_rate` | |
+| `SetHeartRateAutoOff` | `s` | `heart_rate_auto_off` | `off`, `2m`, `5m`, `15m`, `30m` |
 | `Connect` | none | | |
 | `Disconnect` | none | | |
 | `Forget` | none | | |

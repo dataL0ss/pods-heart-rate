@@ -5,10 +5,51 @@
   </picture>
 </p>
 
-<p align="center"><b>AirPods on Linux, made by Superwhisper.</b></p>
+<p align="center"><b>AirPods on Linux, made by Superwhisper, with AirPods Pro 3 Heart Rate for Omarchy.</b></p>
+
+## AirPods Pro 3 Heart Rate (Omarchy Fork)
+
+This fork of [superultrainc/pods](https://github.com/superultrainc/pods) adds on-demand
+in-ear optical heart-rate monitoring for **AirPods Pro 3** (`A3063` / `A3064`) along with
+live heart-rate UI in the Omarchy bar and popup:
+
+- **Live BPM + sparkline graph** in the Omarchy AirPods popup, plus an optional `♥ 72` readout in the bar.
+- **Warmup filtering** so transient readings while the PPG sensor locks are never shown as live BPM.
+- **Daemon-managed auto-off** (`off`, `2m`, `5m`, `15m`, `30m`, default `5m`) persisted in `settings.json`, plus automatic stop when both buds leave your ears or the link closes.
+- **CLI and D-Bus support:** `pods set heart_rate true|false`, `pods set heart_rate_auto_off 5m`, and `com.superwhisper.Pods1` (`SetHeartRate`, `SetHeartRateAutoOff`, `HeartRateEnabled`, `HeartRateState`, `HeartRateBpm`, `HeartRateConfidence`, `HeartRateSide`, `HeartRateAutoOff`).
+
+### Quick install on Omarchy
+
+Prerequisites: `rust` (`cargo`), `pipewire`, `pipewire-pulse`, `bluez`, and paired AirPods Pro 3.
+
+```sh
+git clone https://github.com/dataL0ss/pods-heart-rate.git
+cd pods-heart-rate
+./install-local.sh
+```
+
+`install-local.sh` builds the release binary in user space (`~/.local/bin/pods`), sets up
+`podsd.service`, links and enables the Omarchy bar plugin, and never modifies system files.
+It works whether or not stock `pods` is already installed.
+
+Usage once your AirPods Pro 3 are connected and in-ear:
+
+```sh
+pods set heart_rate true           # start measuring (or press 'h' in the AirPods popup)
+pods set heart_rate false          # stop measuring
+pods set heart_rate_auto_off 15m   # off, 2m, 5m, 15m, or 30m
+```
+
+To remove or revert cleanly to stock `pods`:
+
+```sh
+./install-local.sh --uninstall
+```
+
+---
 
 <p align="center">
-  <a href="#install">Install</a> &nbsp;·&nbsp;
+  <a href="#install">Upstream Install</a> &nbsp;·&nbsp;
   <a href="#what-you-get">What you get</a> &nbsp;·&nbsp;
   <a href="#the-microphone">Microphone</a> &nbsp;·&nbsp;
   <a href="#how-fast-it-is">Speed</a> &nbsp;·&nbsp;

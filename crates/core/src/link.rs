@@ -13,6 +13,7 @@ use pods_proto::awareness::Awareness;
 use pods_proto::battery::Charge;
 use pods_proto::ear::EarReport;
 use pods_proto::handshake::Handshake;
+use pods_proto::heart_rate::HeartRateService;
 use pods_proto::packets::{HANDSHAKE, REQUEST_NOTIFICATIONS};
 use pods_proto::uplink::UplinkState;
 
@@ -20,7 +21,7 @@ pub use commands::REPORT_HOLD_MS;
 pub use reports::SavedKeys;
 
 use crate::command::{self, Command, CommandError, Outcome};
-use crate::state::State;
+use crate::state::{HeartRate, State};
 use ladder::{
     ABSENT_GRACE_MS, Attempt, FIRST_RETRY_MS, HANDSHAKE_STEP_TIMEOUT_MS, KNOWN_MAX,
     NOTIFY_REREQUEST_MS, held_delay, parked,
@@ -221,6 +222,12 @@ pub struct Machine {
     channel_settings: commands::ChannelSettings,
     /// A setting written in the last step, answered by the next event.
     written: Option<commands::Written>,
+    /// Active `RTBuddy` heart-rate service (`0x14` primary, `0x13` fallback) while monitoring.
+    heart_rate_service: Option<HeartRateService>,
+    /// Whether `0x14` already returned `kIOReturnBadArgument` on this link.
+    heart_rate_tried_fallback: bool,
+    /// When the daemon automatically stops heart-rate monitoring on this link.
+    heart_rate_deadline: Option<Duration>,
 }
 
 impl Machine {
@@ -249,6 +256,10 @@ impl Machine {
         self.record_wear_at_link_down(was_up, down, ear);
         // A shutdown signals nothing, as it signals no `Lost` either.
         if was_up && down {
+            state.heart_rate.reset();
+            self.heart_rate_service = None;
+            self.heart_rate_tried_fallback = false;
+            self.heart_rate_deadline = None;
             actions.push(Action::Signal(Signal::Down));
         }
         actions.extend(reacted);
@@ -310,8 +321,15 @@ impl Machine {
                 P::AwaitHandshakeAck { .. } | P::AwaitFeaturesAck { .. } | P::Up { .. },
                 E::Shutdown,
             ) => {
+                let mut actions =
+                    if matches!(self.phase, P::Up { .. }) && state.heart_rate.is_enabled() {
+                        self.stop_heart_rate_actions(state, HeartRate::Off)
+                    } else {
+                        Vec::new()
+                    };
                 self.enter(state, P::Stopped);
-                vec![Action::CloseChannel]
+                actions.push(Action::CloseChannel);
+                actions
             }
             (
                 P::Idle
@@ -439,6 +457,10 @@ impl Machine {
                     self.handshake = Handshake::default();
                     self.battery_seen = false;
                     self.channel_settings = commands::ChannelSettings::default();
+                    self.heart_rate_service = None;
+                    self.heart_rate_tried_fallback = false;
+                    self.heart_rate_deadline = None;
+                    state.heart_rate.reset();
                     let until = after(now, HANDSHAKE_STEP_TIMEOUT_MS);
                     self.enter(state, P::AwaitHandshakeAck { attempt, until });
                     vec![Action::Send(HANDSHAKE.to_vec())]
@@ -523,13 +545,25 @@ impl Machine {
                 );
                 vec![Action::CloseChannel]
             }
-            (P::Up { rerequest }, E::Tick) => match rerequest {
-                Some(at) if now >= at => {
+            (P::Up { rerequest }, E::Tick) => {
+                let mut actions = Vec::new();
+                if let Some(at) = rerequest
+                    && now >= at
+                {
                     self.enter(state, P::Up { rerequest: None });
-                    vec![Action::Send(REQUEST_NOTIFICATIONS.to_vec())]
+                    actions.push(Action::Send(REQUEST_NOTIFICATIONS.to_vec()));
                 }
-                Some(_) | None => Vec::new(),
-            },
+                if let Some(at) = self.heart_rate_deadline
+                    && now >= at
+                {
+                    if state.heart_rate.is_enabled() {
+                        actions.extend(self.stop_heart_rate_actions(state, HeartRate::Off));
+                    } else {
+                        self.heart_rate_deadline = None;
+                    }
+                }
+                actions
+            }
             (P::Backoff { attempt, until }, E::Tick) => self.retry(state, attempt, until, now),
             (P::Parked { until }, E::Tick) => self.retry(state, Attempt::Parked, until, now),
             (P::Grace { until }, E::Tick) => {
@@ -614,6 +648,7 @@ impl Machine {
                 .into_iter()
                 .chain(self.written_deadline())
                 .chain(self.channel_settings.release_deadline())
+                .chain(self.heart_rate_deadline)
                 .min(),
             Phase::Idle | Phase::Opening { .. } | Phase::Closing { .. } | Phase::Stopped => None,
         }

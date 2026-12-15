@@ -61,6 +61,33 @@ fn every_documented_value_sets_its_command() {
             Command::SetMicrophone(MicPref::Always),
         ),
         ("microphone", "off", Command::SetMicrophone(MicPref::Off)),
+        ("heart_rate", "true", Command::SetHeartRate(true)),
+        ("heart_rate", "false", Command::SetHeartRate(false)),
+        (
+            "heart_rate_auto_off",
+            "off",
+            Command::SetHeartRateAutoOff(HeartRateAutoOff::Off),
+        ),
+        (
+            "heart_rate_auto_off",
+            "2m",
+            Command::SetHeartRateAutoOff(HeartRateAutoOff::TwoMinutes),
+        ),
+        (
+            "heart_rate_auto_off",
+            "5m",
+            Command::SetHeartRateAutoOff(HeartRateAutoOff::FiveMinutes),
+        ),
+        (
+            "heart_rate_auto_off",
+            "15m",
+            Command::SetHeartRateAutoOff(HeartRateAutoOff::FifteenMinutes),
+        ),
+        (
+            "heart_rate_auto_off",
+            "30m",
+            Command::SetHeartRateAutoOff(HeartRateAutoOff::ThirtyMinutes),
+        ),
         ("adaptive_level", "0", Command::SetAdaptiveLevel(level(0))),
         ("adaptive_level", "37", Command::SetAdaptiveLevel(level(37))),
         (
@@ -117,6 +144,11 @@ fn a_word_the_key_does_not_take_is_bad_value() {
         ("microphone", "Off"),
         ("microphone", "true"),
         ("microphone", ""),
+        ("heart_rate", "on"),
+        ("heart_rate", ""),
+        ("heart_rate_auto_off", "10m"),
+        ("heart_rate_auto_off", "5 min"),
+        ("heart_rate_auto_off", ""),
         ("adaptive_level", ""),
         ("adaptive_level", "high"),
         ("adaptive_level", " 50"),
@@ -135,7 +167,7 @@ fn a_word_the_key_does_not_take_is_bad_value() {
 
 #[test]
 fn values_lists_every_word_each_key_takes() {
-    let table: [(&str, Option<&[&str]>); 8] = [
+    let table: [(&str, Option<&[&str]>); 10] = [
         (
             NOISE,
             Some(&["off", "anc", "transparency", "adaptive", "cycle"]),
@@ -146,6 +178,11 @@ fn values_lists_every_word_each_key_takes() {
         (ADAPTIVE_LEVEL, None),
         (NOTIFICATIONS, Some(&["true", "false"])),
         (MICROPHONE, Some(&["auto", "always", "off"])),
+        (HEART_RATE, Some(&["true", "false"])),
+        (
+            HEART_RATE_AUTO_OFF,
+            Some(&["off", "2m", "5m", "15m", "30m"]),
+        ),
         ("volume", None),
     ];
     for (key, _) in KEYS {

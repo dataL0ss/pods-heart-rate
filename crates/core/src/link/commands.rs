@@ -8,7 +8,9 @@ use pods_proto::noise::NoiseMode;
 
 use super::{Action, Event, Machine, Ticket, after, raise, resolve};
 use crate::command::{self, AdaptiveLevel, Command, CommandError, NoiseTarget, Outcome};
-use crate::state::{Counters, State};
+use crate::prefs::HeartRateAutoOff;
+use crate::state::{Counters, HeartRate, State};
+use pods_proto::heart_rate::{HEART_RATE_OFF, HEART_RATE_ON, HeartRateService};
 
 /// Covers the measured lag of the pods' reports behind queued noise writes, about one to two seconds each.
 pub const REPORT_HOLD_MS: u64 = 3000;
@@ -197,6 +199,12 @@ impl Machine {
         command: Command,
         now: Duration,
     ) -> Vec<Action> {
+        if let Command::SetHeartRate(enabled) = command {
+            return self.set_heart_rate(state, ticket, enabled, now);
+        }
+        if let Command::SetHeartRateAutoOff(preference) = command {
+            return self.set_heart_rate_auto_off(state, ticket, preference, now);
+        }
         match handling(state, self.channel_settings.noise_known, command) {
             Handling::Refuse(error) => vec![resolve(ticket, Outcome::Refused(error))],
             Handling::AsWithoutLink => vec![resolve(ticket, command::apply(state, &command))],
@@ -243,6 +251,78 @@ impl Machine {
     pub(super) fn written_deadline(&self) -> Option<Duration> {
         self.written.map(|written| written.at)
     }
+
+    fn set_heart_rate(
+        &mut self,
+        state: &mut State,
+        ticket: Ticket,
+        enabled: bool,
+        now: Duration,
+    ) -> Vec<Action> {
+        if !enabled {
+            if !state.heart_rate.is_enabled() {
+                state.heart_rate.reset();
+                self.heart_rate_deadline = None;
+                return vec![resolve(ticket, Outcome::Confirmed)];
+            }
+            let mut actions = self.stop_heart_rate_actions(state, HeartRate::Off);
+            actions.push(resolve(ticket, Outcome::Confirmed));
+            return actions;
+        }
+        if !state.capabilities().heart_rate {
+            return vec![resolve(
+                ticket,
+                Outcome::Refused(CommandError::NotSupported),
+            )];
+        }
+        if !state.ear.any_in_ear() {
+            return vec![resolve(ticket, Outcome::Refused(CommandError::NotWorn))];
+        }
+        if state.heart_rate.is_enabled() {
+            return vec![resolve(ticket, Outcome::Confirmed)];
+        }
+        let service = self.heart_rate_service.unwrap_or(HeartRateService::V2);
+        self.heart_rate_service = Some(service);
+        self.heart_rate_tried_fallback = service == HeartRateService::V1;
+        self.heart_rate_deadline = state
+            .heart_rate_auto_off
+            .duration()
+            .map(|limit| now.saturating_add(limit));
+        state.heart_rate = HeartRate::Starting;
+        vec![
+            Action::Send(HEART_RATE_ON.to_vec()),
+            Action::Send(service.start_packet().to_vec()),
+            resolve(ticket, Outcome::Sent),
+        ]
+    }
+
+    fn set_heart_rate_auto_off(
+        &mut self,
+        state: &mut State,
+        ticket: Ticket,
+        preference: HeartRateAutoOff,
+        now: Duration,
+    ) -> Vec<Action> {
+        state.heart_rate_auto_off = preference;
+        if state.heart_rate.is_enabled() {
+            self.heart_rate_deadline = preference.duration().map(|limit| now.saturating_add(limit));
+        }
+        vec![resolve(ticket, Outcome::Confirmed)]
+    }
+
+    pub(super) fn stop_heart_rate_actions(
+        &mut self,
+        state: &mut State,
+        end_state: HeartRate,
+    ) -> Vec<Action> {
+        let service = self.heart_rate_service.unwrap_or(HeartRateService::V2);
+        self.heart_rate_deadline = None;
+        state.heart_rate = end_state;
+        vec![
+            Action::Send(service.stop_packet().to_vec()),
+            Action::Send(HEART_RATE_OFF.to_vec()),
+        ]
+    }
 }
 
 /// What `command` takes in `Up`, read from the state, whether this channel reported or wrote the noise mode, and the model's features.
@@ -267,6 +347,8 @@ fn handling(state: &State, noise_known: bool, command: Command) -> Handling {
         Command::SetEarDetection(_)
         | Command::SetNotifications(_)
         | Command::SetMicrophone(_)
+        | Command::SetHeartRate(_)
+        | Command::SetHeartRateAutoOff(_)
         | Command::Reopen
         | Command::Connect
         | Command::Disconnect

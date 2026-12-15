@@ -34,6 +34,9 @@ pub(crate) fn any_command() -> impl Strategy<Value = Command> {
         (0..=ADAPTIVE_LEVEL_MAX).prop_map(|percent| Command::SetAdaptiveLevel(level(percent))),
         any::<bool>().prop_map(Command::SetNotifications),
         proptest::sample::select(MicPref::ALL.to_vec()).prop_map(Command::SetMicrophone),
+        any::<bool>().prop_map(Command::SetHeartRate),
+        proptest::sample::select(HeartRateAutoOff::ALL.to_vec())
+            .prop_map(Command::SetHeartRateAutoOff),
         Just(Command::Connect),
         Just(Command::Disconnect),
         Just(Command::Forget),
@@ -95,7 +98,12 @@ proptest! {
             Command::SetAdaptiveLevel(level) if state.noise_mode == NoiseMode::Adaptive => {
                 expected.adaptive_noise_level = level;
             }
-            Command::SetNoise(_)
+            Command::SetHeartRate(false) => expected.heart_rate.reset(),
+            Command::SetHeartRateAutoOff(preference) => {
+                expected.heart_rate_auto_off = preference;
+            }
+            Command::SetHeartRate(true)
+            | Command::SetNoise(_)
             | Command::SetAdaptiveLevel(_)
             | Command::SetOneBudAnc(_)
             | Command::Connect
@@ -115,12 +123,15 @@ proptest! {
         let expected = match command {
             Command::SetEarDetection(_)
             | Command::SetNotifications(_)
-            | Command::SetMicrophone(_) => Outcome::Confirmed,
+            | Command::SetMicrophone(_)
+            | Command::SetHeartRate(false)
+            | Command::SetHeartRateAutoOff(_) => Outcome::Confirmed,
             Command::Reopen => Outcome::Refused(CommandError::Headless),
             Command::SetNoise(_)
             | Command::SetConversationalAwareness(_)
             | Command::SetOneBudAnc(_)
             | Command::SetAdaptiveLevel(_)
+            | Command::SetHeartRate(true)
             | Command::Connect
             | Command::Disconnect
             | Command::Forget => Outcome::Refused(CommandError::NotConnected),

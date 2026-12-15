@@ -1,6 +1,7 @@
 //! The choices kept across restarts, their file and the C++ daemon's old settings file.
 
 use std::fmt;
+use std::time::Duration;
 
 use pods_proto::model::canonical_model_number;
 use serde_json::{Value, json};
@@ -24,6 +25,13 @@ const NOTIFICATIONS_KEY: &str = "notifications";
 const MICROPHONE_KEY: &str = "microphone";
 
 const MIC_MODELS_KEY: &str = "mic_models";
+
+const HEART_RATE_AUTO_OFF_KEY: &str = "heart_rate_auto_off";
+
+const TWO_MINUTES_SECS: u64 = 2 * 60;
+const FIVE_MINUTES_SECS: u64 = 5 * 60;
+const FIFTEEN_MINUTES_SECS: u64 = 15 * 60;
+const THIRTY_MINUTES_SECS: u64 = 30 * 60;
 
 /// The legacy ear-detection preference, stored as `earDetection/setting`.
 const OLD_EAR_DETECTION: (&str, &str) = ("earDetection", "setting");
@@ -59,6 +67,59 @@ impl MicPref {
         Self::ALL
             .into_iter()
             .find(|preference| preference.word() == word)
+    }
+}
+
+/// How long heart-rate monitoring runs before the daemon powers down the sensor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum HeartRateAutoOff {
+    Off,
+    TwoMinutes,
+    #[default]
+    FiveMinutes,
+    FifteenMinutes,
+    ThirtyMinutes,
+}
+
+impl HeartRateAutoOff {
+    pub const ALL: [Self; 5] = [
+        Self::Off,
+        Self::TwoMinutes,
+        Self::FiveMinutes,
+        Self::FifteenMinutes,
+        Self::ThirtyMinutes,
+    ];
+
+    /// The word `set heart_rate_auto_off` takes, the settings file keeps and the `heart_rate_auto_off` status key shows.
+    #[must_use]
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::TwoMinutes => "2m",
+            Self::FiveMinutes => "5m",
+            Self::FifteenMinutes => "15m",
+            Self::ThirtyMinutes => "30m",
+        }
+    }
+
+    // Sample input: `5m`.
+    #[must_use]
+    pub fn from_word(word: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|preference| preference.word() == word)
+    }
+
+    /// `None` when auto-off is disabled.
+    #[must_use]
+    pub const fn duration(self) -> Option<Duration> {
+        match self {
+            Self::Off => None,
+            Self::TwoMinutes => Some(Duration::from_secs(TWO_MINUTES_SECS)),
+            Self::FiveMinutes => Some(Duration::from_secs(FIVE_MINUTES_SECS)),
+            Self::FifteenMinutes => Some(Duration::from_secs(FIFTEEN_MINUTES_SECS)),
+            Self::ThirtyMinutes => Some(Duration::from_secs(THIRTY_MINUTES_SECS)),
+        }
     }
 }
 
@@ -117,6 +178,7 @@ pub struct Prefs {
     pub notifications: bool,
     pub microphone: MicPref,
     pub mic_models: MicModels,
+    pub heart_rate_auto_off: HeartRateAutoOff,
 }
 
 impl Default for Prefs {
@@ -133,6 +195,7 @@ impl Prefs {
             notifications: state.notifications,
             microphone: state.microphone.preference(),
             mic_models: state.mic_models.clone(),
+            heart_rate_auto_off: state.heart_rate_auto_off,
         }
     }
 
@@ -144,6 +207,7 @@ impl Prefs {
             notifications: self.notifications,
             microphone: Microphone::new(self.microphone),
             mic_models: self.mic_models,
+            heart_rate_auto_off: self.heart_rate_auto_off,
             ..State::default()
         }
     }
@@ -157,6 +221,7 @@ pub enum PrefsError {
     Notifications,
     Microphone,
     MicModels,
+    HeartRateAutoOff,
 }
 
 impl fmt::Display for PrefsError {
@@ -168,11 +233,12 @@ impl fmt::Display for PrefsError {
             Self::Notifications => "no notifications switch",
             Self::Microphone => "no microphone word",
             Self::MicModels => "no mic_models list",
+            Self::HeartRateAutoOff => "no heart_rate_auto_off word",
         })
     }
 }
 
-// Sample input: `{"version":1,"ear_detection":"one","notifications":true,"microphone":"auto","mic_models":["A3063"]}`; a file may lack the last two.
+// Sample input: `{"version":1,"ear_detection":"one","notifications":true,"microphone":"auto","mic_models":["A3063"],"heart_rate_auto_off":"5m"}`; older files may omit the last three.
 pub fn parse(text: &str) -> Result<Prefs, PrefsError> {
     let document: Option<Value> = serde_json::from_str(text).ok();
     let object = document
@@ -207,11 +273,19 @@ pub fn parse(text: &str) -> Result<Prefs, PrefsError> {
         Some(list) => MicModels::parse(list).ok_or(PrefsError::MicModels)?,
         None => MicModels::default(),
     };
+    let heart_rate_auto_off = match object.get(HEART_RATE_AUTO_OFF_KEY) {
+        Some(word) => word
+            .as_str()
+            .and_then(HeartRateAutoOff::from_word)
+            .ok_or(PrefsError::HeartRateAutoOff)?,
+        None => HeartRateAutoOff::default(),
+    };
     Ok(Prefs {
         ear_detection,
         notifications,
         microphone,
         mic_models,
+        heart_rate_auto_off,
     })
 }
 
@@ -224,6 +298,7 @@ pub fn render(prefs: &Prefs) -> String {
         NOTIFICATIONS_KEY: prefs.notifications,
         MICROPHONE_KEY: prefs.microphone.word(),
         MIC_MODELS_KEY: prefs.mic_models.0,
+        HEART_RATE_AUTO_OFF_KEY: prefs.heart_rate_auto_off.word(),
     });
     format!("{document}\n")
 }

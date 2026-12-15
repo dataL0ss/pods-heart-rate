@@ -4,7 +4,7 @@ use pods_proto::noise::NoiseMode;
 
 use crate::command::{Command, CommandError, NoiseTarget};
 use crate::legacy;
-use crate::prefs::MicPref;
+use crate::prefs::{HeartRateAutoOff, MicPref};
 use crate::state::EarDetectionBehavior;
 
 #[derive(Debug, Clone, Copy)]
@@ -16,6 +16,8 @@ enum Family {
     DaemonSwitch(fn(bool) -> Command),
     /// The words of `MicPref`, which the daemon keeps itself, with no legacy verb.
     Microphone,
+    /// The words of `HeartRateAutoOff`, which the daemon keeps itself, with no legacy verb.
+    HeartRateAutoOff,
     Level,
 }
 
@@ -32,6 +34,10 @@ pub const ADAPTIVE_LEVEL: &str = "adaptive_level";
 pub const NOTIFICATIONS: &str = "notifications";
 
 pub const MICROPHONE: &str = "microphone";
+
+pub const HEART_RATE: &str = "heart_rate";
+
+pub const HEART_RATE_AUTO_OFF: &str = "heart_rate_auto_off";
 
 const NOISE_WORDS: [&str; 5] = [
     NoiseTarget::Mode(NoiseMode::Off).word(),
@@ -53,7 +59,15 @@ const MICROPHONE_WORDS: [&str; 3] = [
     MicPref::Off.word(),
 ];
 
-const KEYS: [(&str, Family); 7] = [
+const HEART_RATE_AUTO_OFF_WORDS: [&str; 5] = [
+    HeartRateAutoOff::Off.word(),
+    HeartRateAutoOff::TwoMinutes.word(),
+    HeartRateAutoOff::FiveMinutes.word(),
+    HeartRateAutoOff::FifteenMinutes.word(),
+    HeartRateAutoOff::ThirtyMinutes.word(),
+];
+
+const KEYS: [(&str, Family); 9] = [
     (NOISE, Family::Words("noise", &NOISE_WORDS)),
     (EAR_DETECTION, Family::Words("ear", &EAR_WORDS)),
     (CONVERSATIONAL_AWARENESS, Family::Switch("ca")),
@@ -64,6 +78,8 @@ const KEYS: [(&str, Family); 7] = [
         Family::DaemonSwitch(Command::SetNotifications),
     ),
     (MICROPHONE, Family::Microphone),
+    (HEART_RATE, Family::DaemonSwitch(Command::SetHeartRate)),
+    (HEART_RATE_AUTO_OFF, Family::HeartRateAutoOff),
 ];
 
 /// What a switch takes, each with the legacy word that sets it.
@@ -93,6 +109,9 @@ pub fn setting(key: &str, value: &str) -> Result<Command, CommandError> {
         Family::Microphone => MicPref::from_word(value)
             .map(Command::SetMicrophone)
             .ok_or(CommandError::BadValue),
+        Family::HeartRateAutoOff => HeartRateAutoOff::from_word(value)
+            .map(Command::SetHeartRateAutoOff)
+            .ok_or(CommandError::BadValue),
         Family::Level => legacy::adaptive_level(value).map(Command::SetAdaptiveLevel),
     }
 }
@@ -104,6 +123,7 @@ pub fn values(key: &str) -> Option<&'static [&'static str]> {
         Family::Words(_, words) => Some(words),
         Family::Switch(_) | Family::DaemonSwitch(_) => Some(&SWITCH_VALUES),
         Family::Microphone => Some(&MICROPHONE_WORDS),
+        Family::HeartRateAutoOff => Some(&HEART_RATE_AUTO_OFF_WORDS),
         Family::Level => None,
     }
 }
@@ -128,6 +148,8 @@ pub fn action(name: &str) -> Result<Command, CommandError> {
             | Command::SetAdaptiveLevel(_)
             | Command::SetNotifications(_)
             | Command::SetMicrophone(_)
+            | Command::SetHeartRate(_)
+            | Command::SetHeartRateAutoOff(_)
             | Command::Reopen,
         )
         | None => Err(CommandError::BadRequest),

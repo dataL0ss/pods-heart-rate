@@ -15,13 +15,26 @@ fn every_prefs() -> Vec<Prefs> {
             MicPref::ALL.map(move |microphone| (ear_detection, notifications, microphone))
         })
         .flat_map(|(ear_detection, notifications, microphone)| {
-            model_lists().map(|mic_models| Prefs {
-                ear_detection,
-                notifications,
-                microphone,
-                mic_models,
+            HeartRateAutoOff::ALL.map(move |heart_rate_auto_off| {
+                (
+                    ear_detection,
+                    notifications,
+                    microphone,
+                    heart_rate_auto_off,
+                )
             })
         })
+        .flat_map(
+            |(ear_detection, notifications, microphone, heart_rate_auto_off)| {
+                model_lists().map(move |mic_models| Prefs {
+                    ear_detection,
+                    notifications,
+                    microphone,
+                    mic_models,
+                    heart_rate_auto_off,
+                })
+            },
+        )
         .collect()
 }
 
@@ -70,11 +83,11 @@ fn a_file_without_the_microphone_key_reads_auto_and_keeps_its_other_choices() {
         notifications: false,
         microphone: MicPref::Auto,
         mic_models: MicModels::default(),
+        heart_rate_auto_off: HeartRateAutoOff::FiveMinutes,
     };
-    assert!(
-        render(&expected)
-            .starts_with(r#"{"ear_detection":"both","mic_models":[],"microphone":"auto","#)
-    );
+    assert!(render(&expected).starts_with(
+        r#"{"ear_detection":"both","heart_rate_auto_off":"5m","mic_models":[],"microphone":"auto","#
+    ));
     assert!(render(&expected).contains(r#""version":1"#));
     assert_eq!(read, Ok(expected));
 }
@@ -155,6 +168,14 @@ fn a_cut_or_wrong_file_is_refused() {
         (
             r#"{"version":1,"ear_detection":"one","notifications":true,"microphone":null}"#,
             PrefsError::Microphone,
+        ),
+        (
+            r#"{"version":1,"ear_detection":"one","notifications":true,"heart_rate_auto_off":"10m"}"#,
+            PrefsError::HeartRateAutoOff,
+        ),
+        (
+            r#"{"version":1,"ear_detection":"one","notifications":true,"heart_rate_auto_off":5}"#,
+            PrefsError::HeartRateAutoOff,
         ),
     ] {
         assert_eq!(parse(text), Err(error), "{text}");

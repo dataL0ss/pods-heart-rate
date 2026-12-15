@@ -1,11 +1,12 @@
 use pods_proto::addr::BdAddr;
 use pods_proto::battery::{Batteries, Component};
 use pods_proto::ear::EarReport;
+use pods_proto::heart_rate::HeartRateSide;
 use pods_proto::model::{Capabilities, Model, canonical_model_number};
 use pods_proto::noise::NoiseMode;
 
 use crate::command::AdaptiveLevel;
-use crate::prefs::{MicModels, MicPref};
+use crate::prefs::{HeartRateAutoOff, MicModels, MicPref};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[expect(
@@ -40,6 +41,8 @@ pub struct State {
     pub mic_models: MicModels,
     pub audio_server: AudioServer,
     pub advert_intake: AdvertIntake,
+    pub heart_rate: HeartRate,
+    pub heart_rate_auto_off: HeartRateAutoOff,
 }
 
 impl Default for State {
@@ -67,6 +70,8 @@ impl Default for State {
             mic_models: MicModels::default(),
             audio_server: AudioServer::Idle,
             advert_intake: AdvertIntake::Paused,
+            heart_rate: HeartRate::default(),
+            heart_rate_auto_off: HeartRateAutoOff::default(),
         }
     }
 }
@@ -85,6 +90,7 @@ impl State {
         self.primary = None;
         self.lid_state = LidState::default();
         self.advert_device = None;
+        self.heart_rate.reset();
     }
 
     /// Whether the model offers Off as a listening mode.
@@ -198,6 +204,74 @@ impl MicDictation {
             Self::Streaming => "streaming",
             Self::Stopping => "stopping",
         }
+    }
+}
+
+/// Live in-ear optical heart-rate state on AirPods Pro 3, kept as one enum so readings cannot exist while stopped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum HeartRate {
+    #[default]
+    Off,
+    /// Stopped automatically when both buds left the ears.
+    NotWorn,
+    /// Start packets sent; waiting for the first sensor reply.
+    Starting,
+    /// Sensor acknowledged or warming up without a locked pulse yet.
+    Measuring { confidence: u8 },
+    /// Sensor locked onto a live pulse.
+    Streaming {
+        bpm: u8,
+        confidence: u8,
+        side: Option<HeartRateSide>,
+    },
+}
+
+impl HeartRate {
+    #[must_use]
+    pub const fn is_enabled(self) -> bool {
+        matches!(
+            self,
+            Self::Starting | Self::Measuring { .. } | Self::Streaming { .. }
+        )
+    }
+
+    #[must_use]
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::NotWorn => "not_worn",
+            Self::Starting => "starting",
+            Self::Measuring { .. } => "measuring",
+            Self::Streaming { .. } => "streaming",
+        }
+    }
+
+    #[must_use]
+    pub const fn bpm(self) -> u8 {
+        match self {
+            Self::Streaming { bpm, .. } => bpm,
+            Self::Off | Self::NotWorn | Self::Starting | Self::Measuring { .. } => 0,
+        }
+    }
+
+    #[must_use]
+    pub const fn confidence(self) -> u8 {
+        match self {
+            Self::Measuring { confidence } | Self::Streaming { confidence, .. } => confidence,
+            Self::Off | Self::NotWorn | Self::Starting => 0,
+        }
+    }
+
+    #[must_use]
+    pub const fn side(self) -> Option<HeartRateSide> {
+        match self {
+            Self::Streaming { side, .. } => side,
+            Self::Off | Self::NotWorn | Self::Starting | Self::Measuring { .. } => None,
+        }
+    }
+
+    pub fn reset(&mut self) {
+        *self = Self::Off;
     }
 }
 

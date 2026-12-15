@@ -34,6 +34,18 @@ var LABEL_CONVERSATION_AWARENESS = "Conversation Awareness"
 var CAPTION_CONVERSATION_AWARENESS = "Lower the volume when you start talking"
 var LABEL_ONE_BUD_ANC = "One-Bud ANC"
 var CAPTION_ONE_BUD_ANC = "Keep noise cancellation on with one pod in"
+var LABEL_HEART_RATE = "Heart rate"
+var CAPTION_HEART_RATE = "Measure in-ear pulse"
+var LABEL_HEART_RATE_AUTO_OFF = "Heart rate auto-off"
+var HEART_RATE_OFF = "off"
+var HEART_RATE_STARTING = "starting"
+var HEART_RATE_MEASURING = "measuring"
+var HEART_RATE_STREAMING = "streaming"
+var HEART_RATE_NOT_WORN = "not_worn"
+var HEART_RATE_AUTO_OFF_DEFAULT = "5m"
+var HEART_RATE_MAX_BYTE = 255
+var HEART_RATE_MAX_HISTORY = 60
+var GLYPH_HEART = "♥"
 var LABEL_LEFT = "Left"
 var LABEL_RIGHT = "Right"
 var LABEL_CASE = "Case"
@@ -112,11 +124,18 @@ function defaultStatus() {
     supportsAdaptive: false,
     supportsConversationalAwareness: false,
     supportsOneBudANC: false,
+    supportsHeartRate: false,
     noiseMode: NOISE_UNKNOWN,
     adaptiveNoiseLevel: 0,
     oneBudANC: false,
     conversationalAwareness: false,
     earDetectionBehavior: EAR_PAUSE_ONE_OUT,
+    heartRateEnabled: false,
+    heartRateState: HEART_RATE_OFF,
+    heartRateBpm: 0,
+    heartRateConfidence: 0,
+    heartRateSide: "",
+    heartRateAutoOff: HEART_RATE_AUTO_OFF_DEFAULT,
     mic: "",
     micDictation: "",
     lidState: LID_UNKNOWN,
@@ -226,11 +245,19 @@ function parseStatus(raw) {
   status.supportsAdaptive = boolOr(parsed.supports_adaptive, status.isProSeries)
   status.supportsConversationalAwareness = boolOr(parsed.supports_conversational_awareness, status.isProSeries)
   status.supportsOneBudANC = boolOr(parsed.supports_one_bud_anc, status.isProSeries)
+  status.supportsHeartRate = parsed.supports_heart_rate === true
   status.noiseMode = intOr(parsed.noise_mode, NOISE_UNKNOWN)
   status.adaptiveNoiseLevel = intOr(parsed.adaptive_noise_level, 0)
   status.oneBudANC = parsed.one_bud_anc_mode === true
   status.conversationalAwareness = parsed.conversational_awareness === true
   status.earDetectionBehavior = intOr(parsed.ear_detection_behavior, EAR_PAUSE_ONE_OUT)
+  status.heartRateEnabled = parsed.heart_rate_enabled === true
+  status.heartRateState = typeof parsed.heart_rate_state === "string" ? parsed.heart_rate_state : HEART_RATE_OFF
+  status.heartRateBpm = Math.max(0, Math.min(HEART_RATE_MAX_BYTE, intOr(parsed.heart_rate_bpm, 0)))
+  status.heartRateConfidence = Math.max(0, Math.min(HEART_RATE_MAX_BYTE, intOr(parsed.heart_rate_confidence, 0)))
+  status.heartRateSide = typeof parsed.heart_rate_side === "string" ? parsed.heart_rate_side : ""
+  status.heartRateAutoOff = heartRateAutoOffChoices().some(function (choice) { return choice.value === parsed.heart_rate_auto_off })
+    ? parsed.heart_rate_auto_off : HEART_RATE_AUTO_OFF_DEFAULT
   // Older daemons send neither key, which reads as an idle microphone.
   status.mic = typeof parsed.mic === "string" ? parsed.mic : ""
   status.micDictation = typeof parsed.mic_dictation === "string" ? parsed.mic_dictation : ""
@@ -300,6 +327,39 @@ function switchChange(key, on) {
   return changeOf(key, values[on ? 1 : 0], verbNames[at] + (on ? ":on" : ":off"))
 }
 
+// Heart-rate settings live only on `pods set`; older daemons never advertise supports_heart_rate.
+function heartRateChange(on) {
+  return changeOf("heart_rate", on ? "true" : "false", null)
+}
+
+function heartRateAutoOffChoices() {
+  return [
+    { value: "off", label: "Off" },
+    { value: "2m", label: "2 min" },
+    { value: "5m", label: "5 min" },
+    { value: "15m", label: "15 min" },
+    { value: "30m", label: "30 min" }
+  ]
+}
+
+function heartRateAutoOffChoiceIndex(word) {
+  var choices = heartRateAutoOffChoices()
+  for (var i = 0; i < choices.length; i++) {
+    if (choices[i].value === word) return i
+  }
+  return 2
+}
+
+function heartRateAutoOffName(word) {
+  var choices = heartRateAutoOffChoices()
+  return choices[heartRateAutoOffChoiceIndex(word)].label
+}
+
+function heartRateAutoOffChange(word) {
+  var valid = heartRateAutoOffChoices().some(function (choice) { return choice.value === word })
+  return valid ? changeOf("heart_rate_auto_off", word, null) : null
+}
+
 function adaptiveChange(level) {
   return changeOf("adaptive_level", String(level), "adaptive:" + level)
 }
@@ -307,6 +367,7 @@ function adaptiveChange(level) {
 // The released plugin runs [ctlPath or "pods-ctl", verb], and an older daemon gets exactly that.
 function commandFor(daemonCurrent, ctlPath, change) {
   if (daemonCurrent) return [SET_PROGRAM, "set", change.key, change.value]
+  if (!change.verb) return null
   return [String(ctlPath || "pods-ctl"), change.verb]
 }
 
@@ -431,7 +492,67 @@ function barTooltip(info) {
   if (levels.length > 0 && levels[0] !== levelText(LEVEL_UNKNOWN)) parts.push(levels.join(" "))
   if (!info.connected) parts.push(NOT_CONNECTED_TEXT)
   else if (info.hasNoiseControl && info.noiseMode !== NOISE_UNKNOWN) parts.push(noiseModeName(info.noiseMode))
+  if (info.connected && info.heartRateEnabled) {
+    if (info.heartRateState === HEART_RATE_STREAMING && info.heartRateBpm > 0) parts.push(GLYPH_HEART + " " + info.heartRateBpm + " BPM")
+    else parts.push(GLYPH_HEART + " Measuring…")
+  }
   return parts.join(" · ")
+}
+
+function heartRateBarLabel(enabled, state, bpm) {
+  if (!enabled) return ""
+  if (state === HEART_RATE_STREAMING && bpm > 0) return GLYPH_HEART + " " + String(bpm)
+  if (state === HEART_RATE_STARTING || state === HEART_RATE_MEASURING) return GLYPH_HEART + " …"
+  return ""
+}
+
+function heartRateCaption(state, bpm, side) {
+  if (state === HEART_RATE_STREAMING && bpm > 0) {
+    var reading = String(bpm) + " BPM"
+    if (side === "left") return reading + " · " + LABEL_LEFT
+    if (side === "right") return reading + " · " + LABEL_RIGHT
+    return reading
+  }
+  if (state === HEART_RATE_STARTING || state === HEART_RATE_MEASURING) return "Measuring…"
+  if (state === HEART_RATE_NOT_WORN) return "Put an AirPod in your ear"
+  return CAPTION_HEART_RATE
+}
+
+function heartRateReadout(state, bpm) {
+  if (state === HEART_RATE_STREAMING && bpm > 0) return String(bpm) + " BPM"
+  if (state === HEART_RATE_STARTING || state === HEART_RATE_MEASURING) return "Measuring…"
+  if (state === HEART_RATE_NOT_WORN) return "Not worn"
+  return "Off"
+}
+
+function heartRateStats(history) {
+  if (!history || history.length === 0) return { count: 0, min: 0, max: 0, avg: 0 }
+  var min = history[0]
+  var max = history[0]
+  var sum = 0
+  for (var i = 0; i < history.length; i++) {
+    var value = history[i]
+    if (value < min) min = value
+    if (value > max) max = value
+    sum += value
+  }
+  return { count: history.length, min: min, max: max, avg: Math.round(sum / history.length) }
+}
+
+function heartRateMeta(state, side, stats, autoOffWord) {
+  var autoOff = autoOffWord && autoOffWord !== "off" ? "Auto-off " + heartRateAutoOffName(autoOffWord) : ""
+  if (state === HEART_RATE_STARTING || state === HEART_RATE_MEASURING) {
+    return autoOff !== "" ? "Locking optical sensor… · " + autoOff : "Locking optical sensor…"
+  }
+  if (state === HEART_RATE_NOT_WORN) return "Put an AirPod in your ear"
+  var parts = []
+  if (side === "left") parts.push(LABEL_LEFT)
+  else if (side === "right") parts.push(LABEL_RIGHT)
+  if (stats && stats.count >= 2) {
+    parts.push(String(stats.min) + "-" + String(stats.max) + " (avg " + String(stats.avg) + ")")
+  }
+  if (autoOff !== "") parts.push(autoOff)
+  return parts.length > 0 ? parts.join(" · ") : "Live pulse"
 }
 
 function levelText(level) {

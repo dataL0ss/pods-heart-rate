@@ -37,6 +37,7 @@ use pods_core::case_memory::CaseMemory;
 use pods_core::link::SavedKeys;
 use pods_core::prefs::Prefs;
 use pods_core::status::to_status_line;
+use pods_proto::heart_rate::SENSOR_IMTU;
 use pods_proto::packets::{ATT_PSM, CONTROL_PSM};
 use pods_sys::l2cap;
 use tokio::runtime::Builder;
@@ -263,7 +264,19 @@ async fn stop_bus(task: JoinHandle<()>) {
 
 /// Dials one of the pods' channels, by its PSM, inside the link's connect timeout.
 fn connector_on(psm: u16) -> link::Connector {
-    Arc::new(move |device| l2cap::connect(device, psm, link::CONNECT_TIMEOUT))
+    Arc::new(move |device| {
+        if psm == CONTROL_PSM {
+            match l2cap::connect_with_imtu(device, psm, link::CONNECT_TIMEOUT, SENSOR_IMTU) {
+                Ok(channel) => Ok(channel),
+                Err(l2cap::ChannelError::Option { .. }) => {
+                    l2cap::connect(device, psm, link::CONNECT_TIMEOUT)
+                }
+                Err(error) => Err(error),
+            }
+        } else {
+            l2cap::connect(device, psm, link::CONNECT_TIMEOUT)
+        }
+    })
 }
 
 /// The socket's lock, or the code to exit with when a daemon already serves or starts there.

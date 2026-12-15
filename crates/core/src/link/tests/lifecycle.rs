@@ -646,6 +646,12 @@ fn reset_device_clears_the_link_fields_and_keeps_preferences() {
         mic_models: confirmed_models(),
         audio_server: AudioServer::Up,
         advert_intake: AdvertIntake::Listening,
+        heart_rate: crate::state::HeartRate::Streaming {
+            bpm: 72,
+            confidence: 200,
+            side: Some(pods_proto::heart_rate::HeartRateSide::Right),
+        },
+        heart_rate_auto_off: crate::prefs::HeartRateAutoOff::FifteenMinutes,
     };
     let kept = state.clone();
     state.reset_device();
@@ -662,6 +668,7 @@ fn reset_device_clears_the_link_fields_and_keeps_preferences() {
             primary: None,
             lid_state: LidState::Unknown,
             advert_device: None,
+            heart_rate: crate::state::HeartRate::Off,
             ..kept
         }
     );

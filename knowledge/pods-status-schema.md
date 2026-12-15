@@ -68,6 +68,13 @@ variants (Lightning, USB-C, wireless case).
 | `supports_adaptive` | bool | AirPods 4 with ANC, AirPods 5, Pro 2, Pro 3 and Max 2 | `is_pro_series` |
 | `supports_conversational_awareness` | bool | the same five | `is_pro_series` |
 | `supports_one_bud_anc` | bool | AirPods 4 with ANC, AirPods 5, Pro, Pro 2 and Pro 3 | `is_pro_series` |
+| `supports_heart_rate` | bool | AirPods Pro 3 | false |
+| `heart_rate_enabled` | bool | whether on-demand optical heart-rate monitoring is active | false |
+| `heart_rate_state` | string | `off`, `starting`, `measuring`, `streaming` or `not_worn` | `off` |
+| `heart_rate_bpm` | int | latest locked pulse in BPM (`0` while off or measuring) | 0 |
+| `heart_rate_confidence` | int | sensor confidence byte (`0` to `255`) | 0 |
+| `heart_rate_side` | string | `left`, `right`, or empty while off or measuring | empty string |
+| `heart_rate_auto_off` | string | `off`, `2m`, `5m`, `15m` or `30m`, persisted in `settings.json` | `5m` |
 | `mic` | string | the microphone's status word, see [protocol 1](../docs/protocol-1.md) | empty string |
 | `mic_dictation` | string | the dictation status word, see [protocol 1](../docs/protocol-1.md) | empty |
 

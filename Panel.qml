@@ -23,6 +23,8 @@ Panel {
   readonly property bool hideWhenDisconnected: typeof hideSetting === "boolean" ? hideSetting : true
   readonly property var percentSetting: setting("showBatteryPercent", false)
   readonly property bool showBatteryPercent: typeof percentSetting === "boolean" ? percentSetting : false
+  readonly property var heartRateBarSetting: setting("showHeartRateInBar", true)
+  readonly property bool showHeartRateInBar: typeof heartRateBarSetting === "boolean" ? heartRateBarSetting : true
   readonly property color popupText: Commons.Color.popups.text
   readonly property color popupBackground: Commons.Color.popups.background
   readonly property color sourceAccent: inkColor(Contrast.huedInk(Commons.Color.accent, popupText))
@@ -78,6 +80,11 @@ Panel {
   readonly property var markInk: pods.lowBattery ? barInks.urgent : pods.hasAirPods ? barInks.mark : barInks.quiet
   readonly property string barPercent: showBatteryPercent && pods.lowestLevel !== Model.LEVEL_UNKNOWN
     ? Model.levelText(pods.lowestLevel) : ""
+  readonly property string barHeartRate: showHeartRateInBar && pods.hasAirPods
+    ? Model.heartRateBarLabel(pods.heartRateEnabled, pods.heartRateState, pods.heartRateBpm) : ""
+  readonly property string barLabel: barPercent !== "" && barHeartRate !== ""
+    ? barPercent + " " + barHeartRate
+    : (barHeartRate !== "" ? barHeartRate : barPercent)
   readonly property string barTooltip: Model.barTooltip({
     daemonReachable: pods.daemonReachable,
     connected: pods.connected,
@@ -89,6 +96,9 @@ Panel {
     headset: pods.headsetBattery,
     hasNoiseControl: modes.length > 0,
     noiseMode: pods.noiseMode,
+    heartRateEnabled: pods.heartRateEnabled,
+    heartRateState: pods.heartRateState,
+    heartRateBpm: pods.heartRateBpm,
     actionStatus: pods.actionStatus
   })
   readonly property string fontFamily: Style.font.family
@@ -124,8 +134,10 @@ Panel {
   readonly property bool modesVisible: pods.hasAirPods && modes.length > 0
   readonly property bool caVisible: pods.hasAirPods && pods.supportsConversationalAwareness
   readonly property bool oneBudVisible: pods.hasAirPods && pods.supportsOneBudANC
+  readonly property bool heartRateVisible: pods.hasAirPods && pods.supportsHeartRate
   readonly property bool earVisible: Model.showsEarDetection({ connected: pods.hasAirPods, modelInt: pods.modelInt })
-  readonly property string lidLabel: Model.lidText(pods.lidState)
+  // Lid state only updates over BLE proximity adverts, which pause while the AAP link is up (and an empty case has no radio).
+  readonly property string lidLabel: pods.hasAirPods ? "" : Model.lidText(pods.lidState)
 
   // The daemon names the family, so the mark is the shape of the device actually connected.
   readonly property string podsVariant: Model.markVariant(pods.isHeadset, pods.isProSeries)
@@ -141,6 +153,9 @@ Panel {
   readonly property var earChoices: Model.earChoices(pods.isHeadset)
   readonly property int earChoice: Model.earChoiceIndex(pods.earDetectionBehavior, pods.isHeadset)
   property bool earExpanded: false
+  readonly property var heartRateAutoOffChoices: Model.heartRateAutoOffChoices()
+  readonly property int heartRateAutoOffChoice: Model.heartRateAutoOffChoiceIndex(pods.heartRateAutoOff)
+  property bool heartRateAutoOffExpanded: false
 
   // Rebuilt whenever a section appears, so j and k never land on a hidden control.
   readonly property var cursorRows: {
@@ -153,6 +168,13 @@ Panel {
     }
     if (caVisible) rows.push("ca")
     if (oneBudVisible) rows.push("onebud")
+    if (heartRateVisible) {
+      rows.push("heartRate")
+      rows.push("heartRateAutoOff")
+      if (heartRateAutoOffExpanded) {
+        for (let k = 0; k < heartRateAutoOffChoices.length; k++) rows.push("heartRateAutoOff:" + k)
+      }
+    }
     if (earVisible) {
       rows.push("ear")
       if (earExpanded) for (let j = 0; j < earChoices.length; j++) rows.push("ear:" + j)
@@ -187,12 +209,21 @@ Panel {
     if (name.indexOf("mode:") === 0) pods.setNoiseMode(parseInt(name.substring(5), 10))
     else if (name === "ca") pods.setConversationalAwareness(!pods.conversationalAwareness)
     else if (name === "onebud") pods.setOneBudANC(!pods.oneBudANC)
+    else if (name === "heartRate") pods.setHeartRate(!pods.heartRateEnabled)
+    else if (name === "heartRateAutoOff") heartRateAutoOffExpanded = !heartRateAutoOffExpanded
+    else if (name.indexOf("heartRateAutoOff:") === 0) chooseHeartRateAutoOff(parseInt(name.substring(17), 10))
     else if (name === "ear") earExpanded = !earExpanded
     else if (name.indexOf("ear:") === 0) chooseEar(parseInt(name.substring(4), 10))
   }
 
   function chooseEar(index) {
     if (index >= 0 && index < earChoices.length) pods.setEarDetectionBehavior(earChoices[index].sets)
+  }
+
+  function chooseHeartRateAutoOff(index) {
+    if (index >= 0 && index < heartRateAutoOffChoices.length) {
+      pods.setHeartRateAutoOff(heartRateAutoOffChoices[index].value)
+    }
   }
 
   function focusRow(name) {
@@ -231,6 +262,7 @@ Panel {
   onOpenedChanged: if (opened) {
     cursorActive = false
     earExpanded = false
+    heartRateAutoOffExpanded = false
     pointerGate.reset()
     cursorIndex = 0
     pods.refresh()
@@ -280,14 +312,14 @@ Panel {
     bar: root.bar
     // The percent label takes the mark's ink, so dim and low read the same on both.
     foreground: root.inkColor(root.markInk)
-    slotSize: Style.bar.iconSlot * (barMark.hasLabel ? 2 : 1)
+    slotSize: Style.bar.iconSlot * (barMark.hasLabel ? (root.barPercent !== "" && root.barHeartRate !== "" ? 3 : 2) : 1)
     tooltipText: root.barTooltip
     // Drawn directly rather than via iconComponent: BarIconContent re-centers child bounds, which cancels device-pixel snapping.
     iconComponent: Component { Item {} }
 
     Item {
       id: barMark
-      readonly property bool hasLabel: root.barPercent !== "" && !button.vertical
+      readonly property bool hasLabel: root.barLabel !== "" && !button.vertical
       readonly property real labelGap: Style.space(4)
       width: button.canvasSize + (hasLabel ? percentLabel.implicitWidth + labelGap : 0)
       height: button.canvasSize
@@ -299,7 +331,7 @@ Panel {
         id: percentLabel
         visible: barMark.hasLabel
         textFormat: Text.PlainText
-        text: barMark.hasLabel ? root.barPercent : ""
+        text: barMark.hasLabel ? root.barLabel : ""
         font.family: button.fontFamily
         font.pixelSize: button.fontSize
         color: button.foreground
@@ -365,6 +397,7 @@ Panel {
       else if (key === "a") pods.setNoiseMode(Model.NOISE_ADAPTIVE)
       else if (key === "c" && pods.supportsConversationalAwareness) pods.setConversationalAwareness(!pods.conversationalAwareness)
       else if (key === "b" && pods.supportsOneBudANC) pods.setOneBudANC(!pods.oneBudANC)
+      else if (key === "h" && root.heartRateVisible) pods.setHeartRate(!pods.heartRateEnabled)
       else if (key === "e" && root.earVisible) pods.cycleEarDetection()
     }
 
@@ -478,7 +511,7 @@ Panel {
         }
 
         SectionRule {
-          visible: pods.hasBattery && (root.modesVisible || root.caVisible || root.oneBudVisible || root.earVisible)
+          visible: pods.hasBattery && (root.modesVisible || root.caVisible || root.oneBudVisible || root.heartRateVisible || root.earVisible)
         }
 
         Column {
@@ -521,11 +554,11 @@ Panel {
         }
 
         SectionRule {
-          visible: (root.caVisible || root.oneBudVisible) && root.modesVisible
+          visible: (root.caVisible || root.oneBudVisible || root.heartRateVisible) && root.modesVisible
         }
 
         Column {
-          visible: root.caVisible || root.oneBudVisible
+          visible: root.caVisible || root.oneBudVisible || root.heartRateVisible
           width: parent.width
           spacing: Style.spacing.md
 
@@ -556,10 +589,70 @@ Panel {
             checked: pods.oneBudANC
             onToggled: pods.setOneBudANC(!pods.oneBudANC)
           }
+
+          ToggleRow {
+            colors: root.rowColors
+            hasCursor: root.rowHasCursor(rowName)
+            onPointed: function (row, mouse) { root.pointAt(row, mouse) }
+            onCursorEntered: function (row) { root.scrollRowIntoView(row) }
+            visible: root.heartRateVisible
+            width: parent.width
+            rowName: "heartRate"
+            label: Model.LABEL_HEART_RATE
+            caption: Model.CAPTION_HEART_RATE
+            checked: pods.heartRateEnabled
+            onToggled: pods.setHeartRate(!pods.heartRateEnabled)
+          }
+
+          HeartRateCard {
+            visible: root.heartRateVisible && pods.heartRateEnabled
+            width: parent.width
+            colors: root.rowColors
+            accentColor: root.sourceAccent
+            fontFamily: root.fontFamily
+            heartRateState: pods.heartRateState
+            bpm: pods.heartRateBpm
+            side: pods.heartRateSide
+            history: pods.heartRateHistory
+            stats: pods.heartRateStats
+            autoOffWord: pods.heartRateAutoOff
+          }
+
+          ValueRow {
+            colors: root.rowColors
+            hasCursor: root.rowHasCursor(rowName)
+            onPointed: function (row, mouse) { root.pointAt(row, mouse) }
+            onCursorEntered: function (row) { root.scrollRowIntoView(row) }
+            visible: root.heartRateVisible
+            width: parent.width
+            rowName: "heartRateAutoOff"
+            onActivated: root.heartRateAutoOffExpanded = !root.heartRateAutoOffExpanded
+            label: Model.LABEL_HEART_RATE_AUTO_OFF
+            value: Model.heartRateAutoOffName(pods.heartRateAutoOff)
+            expandable: true
+            expanded: root.heartRateAutoOffExpanded
+          }
+
+          Repeater {
+            model: root.heartRateVisible && root.heartRateAutoOffExpanded ? root.heartRateAutoOffChoices.length : 0
+            ModeRow {
+              colors: root.rowColors
+              hasCursor: root.rowHasCursor(rowName)
+              onPointed: function (row, mouse) { root.pointAt(row, mouse) }
+              onCursorEntered: function (row) { root.scrollRowIntoView(row) }
+              required property int index
+              width: parent.width
+              rowName: "heartRateAutoOff:" + index
+              mode: index
+              label: root.heartRateAutoOffChoices[index].label
+              selectedMode: root.heartRateAutoOffChoice
+              onActivated: function (choice) { root.chooseHeartRateAutoOff(choice) }
+            }
+          }
         }
 
         SectionRule {
-          visible: root.earVisible && (root.modesVisible || root.caVisible || root.oneBudVisible)
+          visible: root.earVisible && (root.modesVisible || root.caVisible || root.oneBudVisible || root.heartRateVisible)
         }
 
         Column {

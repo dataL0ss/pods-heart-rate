@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use pods_proto::battery::{Charge, Component};
+use pods_proto::heart_rate::HeartRateSide;
 use serde_json::{Map, Value};
 
 use crate::state::{Counters, State};
@@ -33,6 +34,13 @@ pub const ADDITIVE_KEYS: &[&str] = &[
     "mic_span_restarts",
     "mic_span_gone_frames",
     "mic_span_peak_dbfs",
+    "supports_heart_rate",
+    "heart_rate_enabled",
+    "heart_rate_state",
+    "heart_rate_bpm",
+    "heart_rate_confidence",
+    "heart_rate_side",
+    "heart_rate_auto_off",
 ];
 
 /// Keys in ascending byte order, as the C++ `QJsonObject` writes them.
@@ -119,6 +127,25 @@ pub fn to_status_object(state: &State) -> Value {
         ("mic_span_restarts", Value::from(span.restarts)),
         ("mic_span_gone_frames", Value::from(span.gone_frames)),
         ("mic_span_peak_dbfs", Value::from(span.peak_dbfs())),
+        ("supports_heart_rate", Value::from(capabilities.heart_rate)),
+        (
+            "heart_rate_enabled",
+            Value::from(state.heart_rate.is_enabled()),
+        ),
+        ("heart_rate_state", Value::from(state.heart_rate.word())),
+        ("heart_rate_bpm", Value::from(state.heart_rate.bpm())),
+        (
+            "heart_rate_confidence",
+            Value::from(state.heart_rate.confidence()),
+        ),
+        (
+            "heart_rate_side",
+            Value::from(state.heart_rate.side().map_or("", HeartRateSide::word)),
+        ),
+        (
+            "heart_rate_auto_off",
+            Value::from(state.heart_rate_auto_off.word()),
+        ),
     ]);
     fields.extend(counter_fields(&state.counters));
     object(fields)

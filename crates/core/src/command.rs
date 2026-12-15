@@ -2,7 +2,7 @@
 
 use pods_proto::noise::NoiseMode;
 
-use crate::prefs::MicPref;
+use crate::prefs::{HeartRateAutoOff, MicPref};
 use crate::state::{EarDetectionBehavior, State};
 
 /// The upper bound of the C++ `parseIntVerb` and `qBound`.
@@ -44,6 +44,8 @@ pub enum Command {
     SetAdaptiveLevel(AdaptiveLevel),
     SetNotifications(bool),
     SetMicrophone(MicPref),
+    SetHeartRate(bool),
+    SetHeartRateAutoOff(HeartRateAutoOff),
     Connect,
     Disconnect,
     Forget,
@@ -197,6 +199,15 @@ pub fn apply(state: &mut State, command: &Command) -> Outcome {
                 raise(&mut counters.adaptive_level_changes);
             }
             Outcome::Refused(CommandError::NotConnected)
+        }
+        Command::SetHeartRate(false) => {
+            state.heart_rate.reset();
+            Outcome::Confirmed
+        }
+        Command::SetHeartRate(true) => Outcome::Refused(CommandError::NotConnected),
+        Command::SetHeartRateAutoOff(preference) => {
+            state.heart_rate_auto_off = preference;
+            Outcome::Confirmed
         }
         // The C++ counts one bud only after a send, and the rest only with a device address.
         Command::SetOneBudAnc(_) | Command::Connect | Command::Disconnect | Command::Forget => {

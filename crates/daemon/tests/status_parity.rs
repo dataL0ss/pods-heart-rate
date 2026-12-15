@@ -87,33 +87,41 @@ mod tests {
         String::from_utf8_lossy(bytes).into_owned()
     }
 
+    fn json_flag(value: &Value) -> bool {
+        value.as_bool().unwrap_or_default()
+    }
+
+    fn json_word(document: &Value, key: &str) -> String {
+        document[key].as_str().unwrap_or_default().to_owned()
+    }
+
+    fn json_byte(value: &Value) -> u8 {
+        value
+            .as_u64()
+            .and_then(|number| u8::try_from(number).ok())
+            .unwrap_or(u8::MAX)
+    }
+
+    fn json_count(value: &Value) -> u32 {
+        value
+            .as_u64()
+            .and_then(|number| u32::try_from(number).ok())
+            .unwrap_or(u32::MAX)
+    }
+
     /// Every property but `ApiVersion`, as the document gives it.
     fn expected_properties(
         document: &Value,
         line: &str,
     ) -> BTreeMap<&'static str, Variant<'static>> {
-        let flag = |value: &Value| value.as_bool().unwrap_or_default();
-        let word = |key: &str| document[key].as_str().unwrap_or_default().to_owned();
-        let byte = |value: &Value| {
-            value
-                .as_u64()
-                .and_then(|number| u8::try_from(number).ok())
-                .unwrap_or(u8::MAX)
-        };
-        let count = |value: &Value| {
-            value
-                .as_u64()
-                .and_then(|number| u32::try_from(number).ok())
-                .unwrap_or(u32::MAX)
-        };
         let battery = |side: &Value| {
             (
-                flag(&side["available"]),
-                flag(&side["charging"]),
-                byte(&side["level"]),
+                json_flag(&side["available"]),
+                json_flag(&side["charging"]),
+                json_byte(&side["level"]),
             )
         };
-        let noise = NoiseMode::try_from(byte(&document["noise_mode"]))
+        let noise = NoiseMode::try_from(json_byte(&document["noise_mode"]))
             .map_or("", |mode| NoiseTarget::Mode(mode).word());
         let ear = EarDetectionBehavior::ALL
             .into_iter()
@@ -131,7 +139,7 @@ mod tests {
             .collect();
         let in_ear: BTreeMap<String, bool> = ["left", "right"]
             .into_iter()
-            .map(|side| (side.to_owned(), flag(&document[side]["in_ear"])))
+            .map(|side| (side.to_owned(), json_flag(&document[side]["in_ear"])))
             .collect();
         let capabilities: Vec<String> = document
             .as_object()
@@ -141,56 +149,120 @@ mod tests {
             .filter_map(|(key, _)| key.strip_prefix(CAPABILITY_PREFIX))
             .map(str::to_owned)
             .collect();
-        BTreeMap::from([
-            ("Connected", Variant::from(flag(&document["connected"]))),
-            ("DeviceName", Variant::from(word("device_name"))),
-            ("ModelName", Variant::from(word("model_name"))),
+        let mut properties = BTreeMap::from([
+            (
+                "Connected",
+                Variant::from(json_flag(&document["connected"])),
+            ),
+            (
+                "DeviceName",
+                Variant::from(json_word(document, "device_name")),
+            ),
+            (
+                "ModelName",
+                Variant::from(json_word(document, "model_name")),
+            ),
             ("NoiseMode", Variant::from(noise)),
             ("EarDetection", Variant::from(ear)),
             (
                 "ConversationalAwareness",
-                Variant::from(flag(&document["conversational_awareness"])),
+                Variant::from(json_flag(&document["conversational_awareness"])),
             ),
             (
                 "OneBudAnc",
-                Variant::from(flag(&document["one_bud_anc_mode"])),
+                Variant::from(json_flag(&document["one_bud_anc_mode"])),
             ),
             (
                 "AdaptiveLevel",
-                Variant::from(byte(&document["adaptive_noise_level"])),
+                Variant::from(json_byte(&document["adaptive_noise_level"])),
             ),
             ("Batteries", Variant::from(batteries)),
             ("InEar", Variant::from(in_ear)),
             ("Capabilities", Variant::from(capabilities)),
             ("StatusJson", Variant::from(line.trim_end().to_owned())),
-            ("AudioServer", Variant::from(word("audio_server"))),
-            ("AdvertIntake", Variant::from(word("advert_intake"))),
-            ("Microphone", Variant::from(word("microphone"))),
-            ("Mic", Variant::from(word("mic"))),
-            ("MicDictation", Variant::from(word("mic_dictation"))),
+            (
+                "AudioServer",
+                Variant::from(json_word(document, "audio_server")),
+            ),
+            (
+                "AdvertIntake",
+                Variant::from(json_word(document, "advert_intake")),
+            ),
+        ]);
+        properties.extend(expected_mic_properties(document));
+        properties.extend(expected_heart_rate_properties(document));
+        properties
+    }
+
+    fn expected_mic_properties(document: &Value) -> [(&'static str, Variant<'static>); 10] {
+        [
+            (
+                "Microphone",
+                Variant::from(json_word(document, "microphone")),
+            ),
+            ("Mic", Variant::from(json_word(document, "mic"))),
+            (
+                "MicDictation",
+                Variant::from(json_word(document, "mic_dictation")),
+            ),
             (
                 "MicStartFailures",
-                Variant::from(count(&document["mic_start_failures"])),
+                Variant::from(json_count(&document["mic_start_failures"])),
             ),
-            ("MicSource", Variant::from(word("mic_source"))),
+            (
+                "MicSource",
+                Variant::from(json_word(document, "mic_source")),
+            ),
             (
                 "MicUnderruns",
-                Variant::from(count(&document["mic_underruns"])),
+                Variant::from(json_count(&document["mic_underruns"])),
             ),
             (
                 "MicConcealed",
-                Variant::from(count(&document["mic_concealed"])),
+                Variant::from(json_count(&document["mic_concealed"])),
             ),
             (
                 "MicDecodeErrors",
-                Variant::from(count(&document["mic_decode_errors"])),
+                Variant::from(json_count(&document["mic_decode_errors"])),
             ),
-            ("MicLimited", Variant::from(count(&document["mic_limited"]))),
+            (
+                "MicLimited",
+                Variant::from(json_count(&document["mic_limited"])),
+            ),
             (
                 "MicNonfinite",
-                Variant::from(count(&document["mic_nonfinite"])),
+                Variant::from(json_count(&document["mic_nonfinite"])),
             ),
-        ])
+        ]
+    }
+
+    fn expected_heart_rate_properties(document: &Value) -> [(&'static str, Variant<'static>); 6] {
+        [
+            (
+                "HeartRateEnabled",
+                Variant::from(json_flag(&document["heart_rate_enabled"])),
+            ),
+            (
+                "HeartRateState",
+                Variant::from(json_word(document, "heart_rate_state")),
+            ),
+            (
+                "HeartRateBpm",
+                Variant::from(json_byte(&document["heart_rate_bpm"])),
+            ),
+            (
+                "HeartRateConfidence",
+                Variant::from(json_byte(&document["heart_rate_confidence"])),
+            ),
+            (
+                "HeartRateSide",
+                Variant::from(json_word(document, "heart_rate_side")),
+            ),
+            (
+                "HeartRateAutoOff",
+                Variant::from(json_word(document, "heart_rate_auto_off")),
+            ),
+        ]
     }
 
     /// What one read of the four surfaces shows apart from `pods status`, one line each.
