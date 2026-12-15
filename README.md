@@ -5,9 +5,9 @@
   </picture>
 </p>
 
-<p align="center"><b>AirPods on Linux, made by Superwhisper, with AirPods Pro 3 Heart Rate for Omarchy.</b></p>
+<p align="center"><b>Pods Pulse: AirPods on Linux for Omarchy, with AirPods Pro 3 Heart Rate.</b></p>
 
-## AirPods Pro 3 Heart Rate (Omarchy Fork)
+## Pods Pulse (AirPods Pro 3 Heart Rate for Omarchy)
 
 This fork of [superultrainc/pods](https://github.com/superultrainc/pods) adds on-demand
 in-ear optical heart-rate monitoring for **AirPods Pro 3** (`A3063` / `A3064`) along with
@@ -23,8 +23,8 @@ live heart-rate UI in the Omarchy bar and popup:
 Prerequisites: `rust` (`cargo`), `pipewire`, `pipewire-pulse`, `bluez`, and paired AirPods Pro 3.
 
 ```sh
-git clone https://github.com/dataL0ss/pods-heart-rate.git
-cd pods-heart-rate
+git clone https://github.com/dataL0ss/pods-pulse.git
+cd pods-pulse
 ./install-local.sh
 ```
 

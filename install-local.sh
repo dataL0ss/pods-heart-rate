@@ -23,7 +23,7 @@ has_stock_pods() {
 }
 
 if [[ ${1:-} == "--uninstall" ]]; then
-  echo "Removing local pods-heart-rate installation..."
+  echo "Removing local pods-pulse installation..."
   rm -f "${user_bin}/pods" "${user_bin}/pods-ctl" "${dropin_file}"
   rmdir "${dropin_dir}" 2>/dev/null || true
 
@@ -53,7 +53,7 @@ if [[ ${1:-} == "--uninstall" ]]; then
     if command -v omarchy-restart-shell >/dev/null 2>&1; then
       omarchy-restart-shell
     fi
-    echo "Done. Removed local pods-heart-rate installation."
+    echo "Done. Removed local pods-pulse installation."
   fi
   exit 0
 fi
