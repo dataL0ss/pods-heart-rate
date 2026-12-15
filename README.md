@@ -49,7 +49,7 @@ To remove or revert cleanly to stock `pods`:
 ---
 
 <p align="center">
-  <a href="#install">Upstream Install</a> &nbsp;·&nbsp;
+  <a href="#quick-install-on-omarchy">Quick Install</a> &nbsp;·&nbsp;
   <a href="#what-you-get">What you get</a> &nbsp;·&nbsp;
   <a href="#the-microphone">Microphone</a> &nbsp;·&nbsp;
   <a href="#how-fast-it-is">Speed</a> &nbsp;·&nbsp;
@@ -69,6 +69,8 @@ Your AirPods do a lot on a Mac. Pods makes them do it on Linux: battery for
 each bud and the case, Noise Cancellation, Transparency and Adaptive,
 Conversation Awareness, ear detection, and the microphone activates instantly
 and keeps your music playback high quality.
+
+> **Note:** The original upstream release installer below installs stock `superultrainc/pods` (without heart-rate monitoring). Use [Quick install on Omarchy](#quick-install-on-omarchy) above for Pods Pulse.
 
 ```sh
 curl -fsSL https://github.com/superultrainc/pods/releases/latest/download/install.sh | sh
@@ -266,6 +268,8 @@ tray icon off or force it on.
 ## Install
 
 Run this from a terminal as your regular user.
+
+> **Note:** The original upstream release installer below installs stock `superultrainc/pods` (without heart-rate monitoring). Use [Quick install on Omarchy](#quick-install-on-omarchy) above for Pods Pulse.
 
 ```sh
 curl -fsSL https://github.com/superultrainc/pods/releases/latest/download/install.sh | sh
